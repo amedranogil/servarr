@@ -1,0 +1,43 @@
+# Fork-only: publish the servarr chart from the `k3s` integration branch
+# (upstream main + this fork's open PRs) to ghcr.io as an OCI chart, while the
+# upstream PRs are pending. Bump charts/servarr/Chart.yaml version (-k3s.N) to
+# publish a new one; an existing version is never overwritten.
+name: Publish servarr OCI chart
+
+on:
+  push:
+    branches:
+      - k3s
+    paths:
+      - 'charts/servarr/**'
+      - '.github/workflows/publish-oci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Lint
+        run: helm lint charts/servarr
+
+      - name: Package and push
+        env:
+          REGISTRY: ghcr.io/${{ github.repository_owner }}/charts
+        run: |
+          set -euo pipefail
+          version=$(helm show chart charts/servarr | awk '/^version:/ {print $2}')
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if helm show chart "oci://${REGISTRY}/servarr" --version "$version" >/dev/null 2>&1; then
+            echo "servarr $version already published; bump the chart version to publish"
+            exit 0
+          fi
+          helm package charts/servarr -d dist
+          helm push "dist/servarr-${version}.tgz" "oci://${REGISTRY}"
